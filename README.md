@@ -10,6 +10,14 @@
 **Claude Code CLI integration for Unreal Engine 5.7** - Get AI coding assistance with built-in UE5.7 documentation context directly in the editor.
 
 > **Supported Platforms:** Windows (Win64), Linux, and macOS (Apple Silicon). Claude Opus 4.7 and its Claude Code release supported.
+
+> **Engine support:** Currently validated and supported on **Unreal Engine 5.7 only**. The plugin descriptor is locked to 5.7.0. Work for 5.5 or 5.8 would mainly involve:
+> - Animation Blueprint / AnimGraph API differences
+> - HTTP server and editor module changes
+> - Enhanced Input and Live Coding (Windows) module availability
+> - Any 5.7-specific Slate or Asset Registry calls
+>
+> A central version check lives in `UnrealClaudeConstants.h` (`UNREALCLAUDE_ENGINE_VERSION_*`).
 ## Overview
 
 UnrealClaude integrates the [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) directly into the Unreal Engine 5.7 Editor and runs a MCP server for access to other coding agents.
@@ -236,7 +244,8 @@ Conversations are automatically saved to your project's `Saved/UnrealClaude/` di
 
 ### Project Context
 
-UnrealClaude automatically gathers information about your project:
+UnrealClaude automatically gathers information about your project. The chat prompt receives only a compact one-line summary by default (to keep token usage low). Full class lists, source tree, and level actors are available on demand via the `unreal_get_project_context` MCP tool.
+
 - Source modules and their dependencies
 - Enabled plugins
 - Project settings
@@ -249,7 +258,7 @@ UnrealClaude automatically gathers information about your project:
 
 Claude can write, compile (C++ via Live Coding), and run Python / Console / Editor Utility scripts — each gated by a **permission dialog** (deny-by-default; see *Auto-approve script execution* under [Configuration](#configuration)).
 
-> **Note — scripting & console tools are hidden by default.** The MCP bridge does **not** advertise `execute_script`, `run_console_command`, `cleanup_scripts`, or `get_script_history` to the model. They're a deliberate power-user fallback, kept off in releases so the model uses the structured editor tools (and to keep the tool list small). They remain *callable by exact name*, and every execution still passes through the C++ permission dialog. To surface them to the model, move the names out of `HIDDEN_TOOL_NAMES` in `Resources/mcp-bridge/tool-router.js`. **`run_console_command` can reach the Python interpreter (`py …`) — treat un-hiding it as enabling arbitrary code execution; keep it to trusted setups only.**
+> **Note — scripting & console tools are hidden by default.** The C++ denylist always blocks `py`/`python`, `keybind`, and `setbind` (even when auto-approve is on).  The MCP bridge does **not** advertise `execute_script`, `run_console_command`, `cleanup_scripts`, or `get_script_history` to the model. They're a deliberate power-user fallback, kept off in releases so the model uses the structured editor tools (and to keep the tool list small). They remain *callable by exact name*, and every execution still passes through the C++ permission dialog. To surface them to the model, move the names out of `HIDDEN_TOOL_NAMES` in `Resources/mcp-bridge/tool-router.js`. **`run_console_command` can reach the Python interpreter (`py …`) — treat un-hiding it as enabling arbitrary code execution; keep it to trusted setups only.**
 
 ### MCP Server
 
@@ -258,7 +267,7 @@ The plugin includes a Model Context Protocol (MCP) server with 20+ tools that ex
 **Tool Categories:**
 - **Actor Tools** - Spawn, move, delete, inspect, and set properties on actors
 - **Level Management** - Open levels, create new levels from templates, list available templates
-- **Blueprint Tools** - Create and modify Blueprints (variables, functions, nodes, pins)
+- **Blueprint Tools** - Create and modify Blueprints (variables, functions, nodes, pins). Read-only node listing is available via `blueprint_query` operations `get_nodes` and `search_nodes` (returns name, type/class, and graph).
 - **Animation Blueprint Tools** - Full state machine editing (states, transitions, conditions, batch operations)
 - **Asset Tools** - Search assets, query dependencies and referencers with pagination
 - **Character Tools** - Character configuration, movement settings, and data queries
@@ -277,9 +286,10 @@ The MCP bridge includes a dynamic context loader that provides accurate UE 5.7 A
 
 ### Project Settings
 
-In **Project Settings → Plugins → Unreal Claude**:
+In **Project Settings → Plugins → Unreal Claude** (the page appears automatically; the plugin still loads if you never open it):
 
 - **Auto-approve script execution** (default: OFF) — when ON, every Python / C++ / Console / Editor Utility script triggered through the MCP bridge or the in-editor chat runs immediately without showing the permission dialog. Each auto-approved script writes a `LogUnrealClaude` Log entry with its type and description so the audit trail is preserved. Designed for trusted MCP-driven / agent-driven workflows where the per-script confirmation becomes dominant friction; **only enable on machines and projects where the connected client is trusted**.
+- **MCP Server Port** (default: 3000) — TCP port the built-in MCP HTTP server listens on. Change this only if port 3000 is already in use by another process. Restart the editor after changing the value; the MCP config written for Claude Code will automatically use the new port.
 
 The setting is persisted to `Config/DefaultEditor.ini` under `[/Script/UnrealClaude.UnrealClaudeSettings]`.
 
@@ -353,7 +363,7 @@ Ensure you're on Unreal Engine 5.7. Supported platforms are Windows (Win64), Lin
 
 ### MCP Server not starting
 
-Check if port 3000 is available. The MCP server logs to `LogUnrealClaude`.
+Check if the configured MCP port is available (default 3000). You can change it under Project Settings → Plugins → Unreal Claude. The MCP server logs to `LogUnrealClaude`.
 
 ### MCP tools not available / Blueprint tools not working
 
@@ -367,12 +377,12 @@ If Claude says the MCP tools are in its instructions but not in its function lis
 
 2. **Verify the HTTP server is running**: With the editor open, test:
    ```bash
-   curl http://localhost:3000/mcp/status
+   curl http://localhost:3000/mcp/status   # or your custom port
    ```
    You should see a JSON response with project info.
 
 3. **Check the Output Log**: Look for `LogUnrealClaude` messages:
-   - `MCP Server started on http://localhost:3000` - Server is running
+   - `MCP Server started on http://localhost:<port>` - Server is running
    - `Registered X MCP tools` - Tools are loaded
 
 4. **Restart the editor**: After installing npm dependencies, restart Unreal Editor.
@@ -395,6 +405,19 @@ This tests the bridge without requiring a running Unreal Editor.
 
 
 ## Contributing
+
+### Build Check
+After making changes, confirm the plugin still builds:
+
+```bash
+# Local (requires Unreal Engine 5.7)
+./Scripts/BuildPlugin.sh /path/to/UnrealEngine
+# or
+UE_ROOT=/path/to/UnrealEngine ./Scripts/BuildPlugin.sh
+```
+
+The script runs `RunUAT BuildPlugin` and exits non-zero if the build fails.
+A matching GitHub Actions workflow (`.github/workflows/build-plugin.yml`) runs the same check when `UE_ROOT` is configured as a repository variable.
 
 Feel free to fork for your own needs! Possible areas for improvement:
 
