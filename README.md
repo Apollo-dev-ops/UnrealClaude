@@ -1,3 +1,31 @@
+Fork and Maintenance Status
+
+UnrealClaude is a fork of the original "Natfii/UnrealClaude" (https://github.com/Natfii/UnrealClaude) project.
+
+This repository contains ongoing maintenance, auditing, remediation, and development work performed in this fork.
+
+The current v8 remediation pass focused on improving the existing Unreal Engine 5.7 plugin across:
+
+- MCP bridge integration
+- Unreal Engine module dependencies
+- Authentication
+- MCP configuration
+- Token handling
+- Task execution
+- Live Coding handling
+- Build scripts
+- CI configuration
+- Plugin metadata
+- Security controls
+- Documentation
+
+The current version has not yet been tested in a live Unreal Engine 5.7 environment. Runtime validation, platform testing, MCP testing, Blueprint testing, and Live Coding testing remain outstanding.
+
+Upstream project:
+
+https://github.com/Natfii/UnrealClaude
+
+
 UnrealClaude
 
 "Unreal Engine" (https://img.shields.io/badge/Unreal%20Engine-5.7-313131?style=flat&logo=unrealengine&logoColor=white)
