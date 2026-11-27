@@ -18,6 +18,7 @@ FMCPToolResult FMCPTool_DeleteActors::Execute(const TSharedRef<FJsonObject>& Par
 
 	TArray<AActor*> ActorsToDelete;
 	TArray<FString> DeletedNames;
+	TArray<FString> FailedNames;
 	TArray<FString> NotFoundNames;
 	FString ValidationError;
 
@@ -32,7 +33,6 @@ FMCPToolResult FMCPTool_DeleteActors::Execute(const TSharedRef<FJsonObject>& Par
 		if (AActor* Actor = FindActorByNameOrLabel(World, SingleActorName))
 		{
 			ActorsToDelete.Add(Actor);
-			DeletedNames.Add(Actor->GetName());
 		}
 		else
 		{
@@ -56,7 +56,6 @@ FMCPToolResult FMCPTool_DeleteActors::Execute(const TSharedRef<FJsonObject>& Par
 				if (AActor* Actor = FindActorByNameOrLabel(World, ActorName))
 				{
 					ActorsToDelete.AddUnique(Actor);
-					DeletedNames.AddUnique(Actor->GetName());
 				}
 				else
 				{
@@ -72,14 +71,9 @@ FMCPToolResult FMCPTool_DeleteActors::Execute(const TSharedRef<FJsonObject>& Par
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
 			AActor* Actor = *It;
-			if (Actor)
+			if (Actor && Actor->GetClass()->GetName().Contains(ClassFilter, ESearchCase::IgnoreCase))
 			{
-				FString ActorClassName = Actor->GetClass()->GetName();
-				if (ActorClassName.Contains(ClassFilter, ESearchCase::IgnoreCase))
-				{
-					ActorsToDelete.AddUnique(Actor);
-					DeletedNames.AddUnique(Actor->GetName());
-				}
+				ActorsToDelete.AddUnique(Actor);
 			}
 		}
 	}
@@ -97,7 +91,15 @@ FMCPToolResult FMCPTool_DeleteActors::Execute(const TSharedRef<FJsonObject>& Par
 	{
 		if (Actor && IsValid(Actor))
 		{
-			World->EditorDestroyActor(Actor, false);
+			const FString ActorName = Actor->GetName();
+			if (World->EditorDestroyActor(Actor, false))
+			{
+				DeletedNames.AddUnique(ActorName);
+			}
+			else
+			{
+				FailedNames.Add(ActorName);
+			}
 		}
 	}
 
@@ -105,6 +107,7 @@ FMCPToolResult FMCPTool_DeleteActors::Execute(const TSharedRef<FJsonObject>& Par
 
 	TSharedPtr<FJsonObject> ResultData = MakeShared<FJsonObject>();
 	ResultData->SetArrayField(TEXT("deleted"), StringArrayToJsonArray(DeletedNames));
+	ResultData->SetArrayField(TEXT("failed"), StringArrayToJsonArray(FailedNames));
 	ResultData->SetNumberField(TEXT("count"), DeletedNames.Num());
 
 	if (NotFoundNames.Num() > 0)
@@ -112,8 +115,12 @@ FMCPToolResult FMCPTool_DeleteActors::Execute(const TSharedRef<FJsonObject>& Par
 		ResultData->SetArrayField(TEXT("notFound"), StringArrayToJsonArray(NotFoundNames));
 	}
 
+	if (DeletedNames.Num() == 0)
+	{
+		return FMCPToolResult::Error(TEXT("No actors could be deleted"), ResultData);
+	}
+
 	return FMCPToolResult::Success(
 		FString::Printf(TEXT("Deleted %d actor(s)"), DeletedNames.Num()),
-		ResultData
-	);
+		ResultData);
 }
